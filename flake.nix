@@ -43,8 +43,8 @@
 					test ! -e resume.secret.pdf
 					printf '{"basics":{"name":"PRIVATE TEST"}}' > resume.secret.json
 					bash ${./generate.sh}
-					pdftotext resume.secret.pdf - | grep -q 'PRIVATE TEST'
-					if pdftotext resume.pdf - | grep -q 'PRIVATE TEST'; then exit 1; fi
+					pdftotext resume.secret.pdf - | grep -F 'PRIVATE TEST' >/dev/null
+					if pdftotext resume.pdf - | grep -F 'PRIVATE TEST' >/dev/null; then exit 1; fi
 					printf 'invalid' > resume.json
 					if bash ${./generate.sh} >/dev/null 2>&1; then exit 1; fi
 					touch "$out"

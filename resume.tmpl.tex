@@ -234,9 +234,12 @@
   \resumeSubHeadingListStart
     \item{
       \renewcommand{\arraystretch}{1.2}
-      \begin{tabular*}{0.965\textwidth}[t]{p{0.11\linewidth}@{ \ }p{0.89\linewidth}}
+      \begin{tabular*}{0.965\textwidth}[t]{p{0.23\linewidth}@{ \ }p{0.73\linewidth}}
         <range .skills>
         \small{\textbf{<.name>}:} & \small{<conv.Join .keywords ", ">} \\
+        <end>
+        <if .languages>
+        \small{\textbf{Languages}:} & \small{<range $i, $lang := .languages><if $i>, <end><.language> (<.fluency>)<end>} \\
         <end>
       \end{tabular*}
     }
