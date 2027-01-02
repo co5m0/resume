@@ -19,11 +19,15 @@
 			in
 			{
 				packages.default = pkgs.runCommand "resume" {
-					nativeBuildInputs = [ pkgs.gomplate tex ];
+					nativeBuildInputs = [
+						pkgs.gomplate tex
+						(pkgs.python3.withPackages (ps: [ ps.jsonschema ]))
+					];
 					SOURCE_DATE_EPOCH = "0";
 					FORCE_SOURCE_DATE = "1";
 				} ''
 					export HOME="$TMPDIR"
+					python ${./schemas/validate.py} ${./resume.json} ${./schemas}
 					gomplate -c .=${./resume.json} -f ${./resume.tmpl.tex} \
 						-o resume.tex --left-delim '<' --right-delim '>'
 					latexmk -xelatex -interaction=nonstopmode -halt-on-error -no-shell-escape resume.tex
@@ -32,7 +36,8 @@
 				'';
 
 				checks.generate = pkgs.runCommand "resume-generate-check" {
-					nativeBuildInputs = [ pkgs.gomplate pkgs.jq (pkgs.lib.getBin pkgs.poppler_utils) tex ];
+					nativeBuildInputs = [ pkgs.gomplate pkgs.jq (pkgs.lib.getBin pkgs.poppler_utils) tex
+						(pkgs.python3.withPackages (ps: [ ps.pdfminer-six ])) ];
 				} ''
 					export HOME="$TMPDIR"
 					install -m644 ${./resume.json} resume.json
@@ -43,8 +48,9 @@
 					test ! -e resume.secret.pdf
 					printf '{"basics":{"name":"PRIVATE TEST"}}' > resume.secret.json
 					bash ${./generate.sh}
-					pdftotext resume.secret.pdf - | grep -q 'PRIVATE TEST'
-					if pdftotext resume.pdf - | grep -q 'PRIVATE TEST'; then exit 1; fi
+					pdftotext resume.secret.pdf - | grep -F 'PRIVATE TEST' >/dev/null
+					if pdftotext resume.pdf - | grep -F 'PRIVATE TEST' >/dev/null; then exit 1; fi
+					python ${./tests/check_pdf.py} resume.pdf --pdfminer
 					printf 'invalid' > resume.json
 					if bash ${./generate.sh} >/dev/null 2>&1; then exit 1; fi
 					touch "$out"

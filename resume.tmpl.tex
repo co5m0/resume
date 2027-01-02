@@ -94,6 +94,9 @@
 
 \urlstyle{same}
 
+% XeTeX positions words using gaps. Lato's default gaps are too narrow
+% for some PDF text extractors. Scale the gap with each selected font.
+\AddToHook{selectfont}{\spaceskip=0.41em\relax}
 \raggedbottom
 \raggedright
 \setlength{\tabcolsep}{0in}
@@ -234,9 +237,12 @@
   \resumeSubHeadingListStart
     \item{
       \renewcommand{\arraystretch}{1.2}
-      \begin{tabular*}{0.965\textwidth}[t]{p{0.11\linewidth}@{ \ }p{0.89\linewidth}}
+      \begin{tabular*}{0.965\textwidth}[t]{p{0.28\linewidth}@{ \ }p{0.68\linewidth}}
         <range .skills>
         \small{\textbf{<.name>}:} & \small{<conv.Join .keywords ", ">} \\
+        <end>
+        <if .languages>
+        \small{\textbf{Languages}:} & \small{<range $i, $lang := .languages><if $i>, <end><.language> (<.fluency>)<end>} \\
         <end>
       \end{tabular*}
     }

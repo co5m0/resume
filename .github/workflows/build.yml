@@ -4,6 +4,8 @@ on:
   pull_request:
     # shortcut: filtered required checks can stay pending; use job-level filtering if this workflow becomes required.
     paths:
+      - 'tests/**'
+      - 'schemas/**'
       - resume.json
       - resume.tmpl.tex
       - generate.sh
@@ -22,12 +24,21 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: DeterminateSystems/nix-installer-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
 
       - name: Build and check PDF
         run: |
           nix build --print-build-logs
           nix flake check --print-build-logs
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check PDF extraction by section
+        run: |
+          python -m pip install pypdf==6.21.4 pdfplumber==0.11.9 jsonschema==4.23.0
+          python -m unittest discover -s tests
+          python tests/check_pdf.py result/resume.pdf
 
       - uses: actions/upload-artifact@v4
         with:
