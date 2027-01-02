@@ -21,7 +21,7 @@ ORDER = {
     "skills": "name keywords",
     "languages": "language fluency",
 }
-HIDDEN = {"selectedTemplate", "sections", "basics.phone", "basics.location", "basics.linkedin"}
+HIDDEN = {"$schema", "schemaVersion", "selectedTemplate", "sections", "basics.phone", "basics.location", "basics.linkedin"}
 
 
 def fields(value, path=""):

@@ -19,11 +19,15 @@
 			in
 			{
 				packages.default = pkgs.runCommand "resume" {
-					nativeBuildInputs = [ pkgs.gomplate tex ];
+					nativeBuildInputs = [
+						pkgs.gomplate tex
+						(pkgs.python3.withPackages (ps: [ ps.jsonschema ]))
+					];
 					SOURCE_DATE_EPOCH = "0";
 					FORCE_SOURCE_DATE = "1";
 				} ''
 					export HOME="$TMPDIR"
+					python ${./schemas/validate.py} ${./resume.json} ${./schemas}
 					gomplate -c .=${./resume.json} -f ${./resume.tmpl.tex} \
 						-o resume.tex --left-delim '<' --right-delim '>'
 					latexmk -xelatex -interaction=nonstopmode -halt-on-error -no-shell-escape resume.tex

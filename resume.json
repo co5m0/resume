@@ -1,4 +1,6 @@
 {
+  "$schema": "./schemas/resume-1.0.0.schema.json",
+  "schemaVersion": "1.0.0",
   "selectedTemplate": 6,
   "basics": {
     "email": "marioconsalvo1@gmail.com",
