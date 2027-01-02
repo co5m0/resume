@@ -94,6 +94,9 @@
 
 \urlstyle{same}
 
+% XeTeX positions words using gaps. Lato's default gaps are too narrow
+% for some PDF text extractors. Scale the gap with each selected font.
+\AddToHook{selectfont}{\spaceskip=0.41em\relax}
 \raggedbottom
 \raggedright
 \setlength{\tabcolsep}{0in}

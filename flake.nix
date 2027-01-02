@@ -32,7 +32,8 @@
 				'';
 
 				checks.generate = pkgs.runCommand "resume-generate-check" {
-					nativeBuildInputs = [ pkgs.gomplate pkgs.jq (pkgs.lib.getBin pkgs.poppler_utils) tex ];
+					nativeBuildInputs = [ pkgs.gomplate pkgs.jq (pkgs.lib.getBin pkgs.poppler_utils) tex
+						(pkgs.python3.withPackages (ps: [ ps.pdfplumber ])) ];
 				} ''
 					export HOME="$TMPDIR"
 					install -m644 ${./resume.json} resume.json
@@ -45,6 +46,31 @@
 					bash ${./generate.sh}
 					pdftotext resume.secret.pdf - | grep -F 'PRIVATE TEST' >/dev/null
 					if pdftotext resume.pdf - | grep -F 'PRIVATE TEST' >/dev/null; then exit 1; fi
+					python - <<'PY'
+					from collections import Counter
+					import json
+					import re
+					import pdfplumber
+
+					def words(text):
+					    return Counter(re.findall(r"[A-Za-z]{3,}", text.lower()))
+
+					with open("resume.json") as source:
+					    data = json.load(source)
+					with pdfplumber.open("resume.pdf") as pdf:
+					    actual = words(" ".join(page.extract_text() for page in pdf.pages))
+
+					# Allow line-end hyphenation, but catch merged words in either section.
+					sections = {
+					    "summary": data["about"],
+					    "experience": [line for job in data["work"] for line in job["highlights"]],
+					}
+					for section, lines in sections.items():
+					    expected = words(" ".join(lines))
+					    matched = (expected & actual).total()
+					    if not expected or matched < 0.9 * expected.total():
+					        raise SystemExit(f"{section}: extracted {matched}/{expected.total()} words")
+					PY
 					printf 'invalid' > resume.json
 					if bash ${./generate.sh} >/dev/null 2>&1; then exit 1; fi
 					touch "$out"
