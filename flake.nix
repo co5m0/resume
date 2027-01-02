@@ -46,7 +46,7 @@
 					bash ${./generate.sh}
 					pdftotext resume.secret.pdf - | grep -F 'PRIVATE TEST' >/dev/null
 					if pdftotext resume.pdf - | grep -F 'PRIVATE TEST' >/dev/null; then exit 1; fi
-					python - <<'PY'
+					python - <<-'PY'
 					from collections import Counter
 					import json
 					import re
