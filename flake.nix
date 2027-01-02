@@ -33,7 +33,7 @@
 
 				checks.generate = pkgs.runCommand "resume-generate-check" {
 					nativeBuildInputs = [ pkgs.gomplate pkgs.jq (pkgs.lib.getBin pkgs.poppler_utils) tex
-						(pkgs.python3.withPackages (ps: [ ps.pdfplumber ])) ];
+						(pkgs.python3.withPackages (ps: [ ps.pdfminer-six ])) ];
 				} ''
 					export HOME="$TMPDIR"
 					install -m644 ${./resume.json} resume.json
@@ -50,15 +50,16 @@
 					from collections import Counter
 					import json
 					import re
-					import pdfplumber
+					from pdfminer.high_level import extract_text
+					from pdfminer.layout import LAParams
 
 					def words(text):
 					    return Counter(re.findall(r"[A-Za-z]{3,}", text.lower()))
 
 					with open("resume.json") as source:
 					    data = json.load(source)
-					with pdfplumber.open("resume.pdf") as pdf:
-					    actual = words(" ".join(page.extract_text() for page in pdf.pages))
+					# Require clear word gaps even with a 0.3 em detection threshold.
+					actual = words(extract_text("resume.pdf", laparams=LAParams(word_margin=0.3)))
 
 					# Allow line-end hyphenation, but catch merged words in either section.
 					sections = {
