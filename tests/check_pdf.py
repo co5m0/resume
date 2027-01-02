@@ -1,86 +1,114 @@
-"""Measure word recovery within each visible section of the public résumé."""
-from collections import Counter
+"""Check rendered JSON values without matching headings or fixed line positions."""
+from collections import Counter, defaultdict
+from difflib import SequenceMatcher
 import json
 import os
 from pathlib import Path
 import re
-import sys
+import argparse
 import unicodedata
 
-import pdfplumber
-import pypdf
+
+# Only the presentation order is template-specific. Include new fields by
+# default, even if a template change forgot to render them.
+ORDER = {
+    "": "basics about work education projects leadership skills languages",
+    "basics": "name email github website",
+    "work": "company location position startDate endDate highlights",
+    "education": "institution location studyType area startDate endDate",
+    "projects": "name keywords website description",
+    "leadership": "company position startDate endDate",
+    "skills": "name keywords",
+    "languages": "language fluency",
+}
+HIDDEN = {"selectedTemplate", "sections", "basics.phone", "basics.location", "basics.linkedin"}
+
+
+def fields(value, path=""):
+    """Yield visible leaves in reading order, retaining list indices."""
+    if path in HIDDEN or value is None:
+        return
+    if isinstance(value, dict):
+        order = ORDER.get(re.sub(r"\[\d+\]$", "", path), "").split()
+        for key in dict.fromkeys([*order, *value]):
+            if key in value:
+                yield from fields(value[key], f"{path}.{key}" if path else key)
+    elif isinstance(value, list):
+        for i, item in enumerate(value):
+            yield from fields(item, f"{path}[{i}]")
+    else:
+        text = str(value).strip()
+        if path.startswith("projects[") and path.endswith(".website"):
+            text = text.removeprefix("github.com/")
+        if text:
+            yield path, text
 
 
 def words(text):
-    return Counter(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()))
+    return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold())
 
 
-def split_at(text, pattern):
-    match = re.search(pattern, text, re.MULTILINE)
-    if not match:
-        raise ValueError(f"Missing section boundary: {pattern}")
-    return text[:match.start()], text[match.end():]
+def check(data, text, *, ordered=True):
+    source = [(path, word) for path, value in fields(data) for word in words(value)]
+    if not source:
+        raise ValueError("No visible JSON words to verify")
+    actual = words(text)
+    matched = set()
+    if ordered:
+        # Match once across the document. Extra headings are allowed, but
+        # two identical JSON entries cannot share one PDF occurrence.
+        matcher = SequenceMatcher(None, [w for _, w in source], actual, autojunk=False)
+        for start, _, size in matcher.get_matching_blocks():
+            matched.update(range(start, start + size))
+    else:
+        # PDFMiner groups table columns separately. Nix runs a word-count
+        # smoke test here. CI checks reading order with both other parsers.
+        available = Counter(actual)
+        for i, (_, word) in enumerate(source):
+            if available[word]:
+                available[word] -= 1
+                matched.add(i)
+
+    totals = Counter()
+    missing = defaultdict(Counter)
+    for i, (path, word) in enumerate(source):
+        group = re.split(r"\.", path, 1)[0]
+        totals[group] += 1
+        if i not in matched:
+            missing[group][path] += 1
+    for group, total in totals.items():
+        prose = group.split("[")[0] in ("about", "work")
+        minimum = 90 if prose or not ordered else 100
+        yield group, total - missing[group].total(), total, minimum, missing[group]
 
 
-def split_rows(text, rows, key, suffix=""):
-    # Split in order so another role or skill cannot supply missing words.
-    labels = [r"^" + re.escape(row[key] + suffix) + r"(?=\s|$)" for row in rows]
-    _, remaining = split_at(text, labels[0])
-    for row, next_label in zip(rows, labels[1:] + [None]):
-        body, remaining = split_at(remaining, next_label) if next_label else (remaining, "")
-        yield row, body
+def extract(path, pdfminer):
+    if pdfminer:
+        from pdfminer.high_level import extract_text
+        from pdfminer.layout import LAParams
+        yield "PDFMiner", extract_text(path, laparams=LAParams(word_margin=0.3)), False
+        return
+
+    import pypdf
+    import pdfplumber
+    with path.open("rb") as stream:
+        reader = pypdf.PdfReader(stream)
+        yield f"pypdf {pypdf.__version__}", "\n".join(p.extract_text() or "" for p in reader.pages), True
+    with pdfplumber.open(path) as pdf:
+        yield f"pdfplumber {pdfplumber.__version__}", "\n".join(p.extract_text() or "" for p in pdf.pages), True
 
 
-def sections(text, data):
-    # The template prints the name and contact details on the first two lines.
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    header = "\n".join(lines[:2])
-    basics = data["basics"]
-    for field in ("name", "email", "website", "github"):
-        if basics[field].casefold() not in header.casefold():
-            raise ValueError(f"Missing header field: {field}")
-    yield "Contact", " ".join(basics[k] for k in ("name", "email", "github", "website")), header, 100
-
-    intro, rest = split_at("\n".join(lines[2:]), r"^WORK EXPERIENCE$")
-    yield "Summary", " ".join(data["about"]), intro, 90
-    jobs, rest = split_at(rest, r"^EDUCATION$")
-    for job, body in split_rows(jobs, data["work"], "company"):
-        expected = [job[k] for k in ("location", "position", "startDate", "endDate")]
-        yield job["company"], " ".join(expected + job["highlights"]), body, 90
-
-    education, skills = split_at(rest, r"^SKILLS$")
-    fields = ("institution", "location", "studyType", "area", "startDate", "endDate")
-    yield "Education", " ".join(item[k] for item in data["education"] for k in fields), education, 100
-    skills, languages = split_at(skills, r"^Languages:")
-    for row, body in split_rows(skills, data["skills"], "name", ":"):
-        yield row["name"], " ".join(row["keywords"]), body, 100
-    languages = languages.split("In compliance with", 1)[0]
-    yield "Languages", " ".join(item[k] for item in data["languages"]
-                                for k in ("language", "fluency")), languages, 100
-
-
-def main(path):
-    data = json.loads(Path("resume.json").read_text(encoding="utf-8"))
-    report = ["| Parser | Section | Matched | Recovery | Minimum |",
+def main(pdf, source, pdfminer):
+    data = json.loads(source.read_text(encoding="utf-8"))
+    report = ["| Parser | JSON path | Matched | Recovery | Minimum |",
               "|---|---|---:|---:|---:|"]
     failures = []
-    for parser in (pypdf, pdfplumber):
-        name = f"{parser.__name__} {parser.__version__}"
-        with path.open("rb") as stream:
-            doc = pypdf.PdfReader(stream) if parser is pypdf else pdfplumber.open(stream)
-            text = "\n".join(page.extract_text() or "" for page in doc.pages)
-        try:
-            for label, source, extracted, threshold in sections(text, data):
-                expected = words(source)
-                missing = expected - words(extracted)
-                total = expected.total()
-                matched = total - missing.total()
-                score = 100 * matched / max(total, 1)
-                report.append(f"| {name} | {label} | {matched}/{total} | {score:.1f}% | {threshold}% |")
-                if not total or 100 * matched < threshold * total:
-                    failures.append(f"{name} / {label}: missing {missing}")
-        except ValueError as error:
-            failures.append(f"{name}: {error}")
+    for name, text, ordered in extract(pdf, pdfminer):
+        for label, count, total, minimum, missing in check(data, text, ordered=ordered):
+            score = 100 * count / total
+            report.append(f"| {name} | `{label}` | {count}/{total} | {score:.1f}% | {minimum}% |")
+            if count * 100 < minimum * total:
+                failures.append(f"{name} / {label}: missing word counts by field {dict(missing)}")
     table = "\n".join(report)
     print(table)
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
@@ -91,4 +119,9 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("pdf", type=Path)
+    parser.add_argument("--json", type=Path, default=Path("resume.json"))
+    parser.add_argument("--pdfminer", action="store_true")
+    args = parser.parse_args()
+    main(args.pdf, args.json, args.pdfminer)

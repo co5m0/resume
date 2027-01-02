@@ -46,32 +46,7 @@
 					bash ${./generate.sh}
 					pdftotext resume.secret.pdf - | grep -F 'PRIVATE TEST' >/dev/null
 					if pdftotext resume.pdf - | grep -F 'PRIVATE TEST' >/dev/null; then exit 1; fi
-					python - <<-'PY'
-					from collections import Counter
-					import json
-					import re
-					from pdfminer.high_level import extract_text
-					from pdfminer.layout import LAParams
-
-					def words(text):
-					    return Counter(re.findall(r"[A-Za-z]{3,}", text.lower()))
-
-					with open("resume.json") as source:
-					    data = json.load(source)
-					# Require clear word gaps even with a 0.3 em detection threshold.
-					actual = words(extract_text("resume.pdf", laparams=LAParams(word_margin=0.3)))
-
-					# Allow line-end hyphenation, but catch merged words in either section.
-					sections = {
-					    "summary": data["about"],
-					    "experience": [line for job in data["work"] for line in job["highlights"]],
-					}
-					for section, lines in sections.items():
-					    expected = words(" ".join(lines))
-					    matched = (expected & actual).total()
-					    if not expected or matched < 0.9 * expected.total():
-					        raise SystemExit(f"{section}: extracted {matched}/{expected.total()} words")
-					PY
+					python ${./tests/check_pdf.py} resume.pdf --pdfminer
 					printf 'invalid' > resume.json
 					if bash ${./generate.sh} >/dev/null 2>&1; then exit 1; fi
 					touch "$out"
